@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
 
 interface DashboardData {
@@ -29,36 +29,80 @@ export default function RegistrarDashboard() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [activeTab, setActiveTab] = useState("overview");
   const [chartPeriod, setChartPeriod] = useState("monthly");
+  const [actionKey, setActionKey] = useState("");
+
+  const loadDashboard = useCallback(async () => {
+    try {
+      setError("");
+
+      const response = await fetch("/api/registrar");
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result.error || "Unable to load dashboard.");
+      }
+
+      setData(result);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Something went wrong."
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    async function loadDashboard() {
-      try {
-        const response = await fetch("/api/registrar");
-        const result = await response.json();
-
-        if (!response.ok) {
-          throw new Error(result.error || "Unable to load dashboard.");
-        }
-
-        setData(result);
-      } catch (err) {
-        setError(
-          err instanceof Error ? err.message : "Something went wrong."
-        );
-      } finally {
-        setLoading(false);
-      }
-    }
-
     loadDashboard();
-  }, []);
+  }, [loadDashboard]);
 
   async function logout() {
     await fetch("/api/auth/logout", { method: "POST" });
     router.replace("/guest/login");
     router.refresh();
+  }
+
+  async function performAction(
+    action: string,
+    bookingId?: number,
+    roomId?: number
+  ) {
+    const key = `${action}-${bookingId ?? roomId}`;
+    setActionKey(key);
+    setError("");
+    setNotice("");
+
+    try {
+      const response = await fetch("/api/registrar", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          action,
+          bookingId,
+          roomId,
+        }),
+      });
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result.error || "Operation failed.");
+      }
+
+      setNotice(result.message || "Operation completed successfully.");
+      await loadDashboard();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Something went wrong."
+      );
+    } finally {
+      setActionKey("");
+    }
   }
 
   const summary = data?.summary || {};
@@ -75,17 +119,92 @@ export default function RegistrarDashboard() {
     1
   );
 
+ const [today, setToday] = useState("");
+
+useEffect(() => {
+  const now = new Date();
+
+  const istTime = new Date(
+    now.getTime() + 5.5 * 60 * 60 * 1000
+  );
+
+  const formattedDate = [
+    istTime.getUTCFullYear(),
+    String(istTime.getUTCMonth() + 1).padStart(2, "0"),
+    String(istTime.getUTCDate()).padStart(2, "0"),
+  ].join("-");
+
+  setToday(formattedDate);
+}, []);
+
+
+  const pendingCheckIns = bookings.filter(
+    (booking: any) =>
+      booking.booking_status === "confirmed" &&
+      booking.stay_status === "reserved" &&
+      booking.check_in <= today &&
+      booking.check_out > today
+  );
+
+  const currentGuests = bookings.filter(
+    (booking: any) =>
+      booking.booking_status === "confirmed" &&
+      booking.stay_status === "checked_in"
+  );
+
+  const roomsToClean = rooms.filter(
+    (room: any) => room.status === "needs_cleaning"
+  );
+
   const stats = [
-    { label: "Total Rooms", value: summary.totalRooms ?? rooms.length },
-    { label: "Occupied Rooms", value: summary.occupiedRooms ?? 0 },
-    { label: "Available Rooms", value: summary.availableRooms ?? 0 },
-    { label: "Registered Guests", value: summary.totalGuests ?? guests.length },
-    { label: "Total Bookings", value: summary.totalBookings ?? bookings.length },
+    {
+      label: "Total Rooms",
+      value: summary.totalRooms ?? rooms.length,
+    },
+    {
+      label: "Occupied Rooms",
+      value: summary.occupiedRooms ?? 0,
+    },
+    {
+      label: "Available Rooms",
+      value: summary.availableRooms ?? 0,
+    },
+    {
+      label: "Registered Guests",
+      value: summary.totalGuests ?? guests.length,
+    },
+    {
+      label: "Total Bookings",
+      value: summary.totalBookings ?? bookings.length,
+    },
     {
       label: "Total Revenue",
-      value: `₹${Number(summary.totalRevenue ?? 0).toLocaleString("en-IN")}`,
+      value: `₹${Number(
+        summary.totalRevenue ?? 0
+      ).toLocaleString("en-IN")}`,
     },
   ];
+
+  function StatusBadge({ status }: { status: string }) {
+    const style =
+      status === "checked_in" || status === "occupied"
+        ? "bg-green-100 text-green-700"
+        : status === "checked_out"
+        ? "bg-gray-100 text-gray-700"
+        : status === "needs_cleaning"
+        ? "bg-orange-100 text-orange-700"
+        : status === "reserved" || status === "confirmed"
+        ? "bg-blue-100 text-blue-700"
+        : "bg-red-100 text-red-700";
+
+    return (
+      <span
+        className={`inline-block px-3 py-1 rounded-full text-xs font-semibold capitalize ${style}`}
+      >
+        {status?.replaceAll("_", " ") || "Unknown"}
+      </span>
+    );
+  }
 
   if (loading) {
     return (
@@ -98,9 +217,12 @@ export default function RegistrarDashboard() {
   return (
     <main className="min-h-screen bg-[#F5F6F8] text-[#172B3A]">
 
+      {/* SIDEBAR */}
       <aside className="fixed left-0 top-0 h-screen w-64 bg-[#183B56] text-white hidden md:flex flex-col p-6">
         <h1 className="text-2xl font-bold">GrandStay</h1>
-        <p className="text-xs text-gray-300 mt-1">Registrar Portal</p>
+        <p className="text-xs text-gray-300 mt-1">
+          Registrar Portal
+        </p>
 
         <div className="border-t border-white/20 my-8" />
 
@@ -110,13 +232,18 @@ export default function RegistrarDashboard() {
 
         {[
           ["overview", "Dashboard"],
+          ["frontdesk", "Front Desk"],
           ["bookings", "Bookings"],
           ["guests", "Guests"],
           ["rooms", "Room Status"],
         ].map(([tab, label]) => (
           <button
             key={tab}
-            onClick={() => setActiveTab(tab)}
+            onClick={() => {
+              setActiveTab(tab);
+              setNotice("");
+              setError("");
+            }}
             className={`text-left px-4 py-3 rounded-lg mb-2 ${
               activeTab === tab
                 ? "bg-[#168A89] text-white"
@@ -139,6 +266,7 @@ export default function RegistrarDashboard() {
 
       <div className="md:ml-64">
 
+        {/* HEADER */}
         <header className="bg-white px-6 md:px-10 py-5 flex justify-between items-center shadow-sm">
           <div>
             <h2 className="text-xl font-bold text-[#183B56]">
@@ -170,6 +298,13 @@ export default function RegistrarDashboard() {
             </div>
           )}
 
+          {notice && (
+            <div className="bg-green-50 border border-green-200 text-green-700 p-4 rounded-lg mb-6">
+              {notice}
+            </div>
+          )}
+
+          {/* OVERVIEW */}
           {activeTab === "overview" && (
             <>
               <div className="mb-8">
@@ -190,7 +325,9 @@ export default function RegistrarDashboard() {
                     key={stat.label}
                     className="bg-white p-6 rounded-xl shadow-sm border border-gray-100"
                   >
-                    <p className="text-gray-500 text-sm">{stat.label}</p>
+                    <p className="text-gray-500 text-sm">
+                      {stat.label}
+                    </p>
                     <h3 className="text-2xl font-bold mt-4">
                       {stat.value}
                     </h3>
@@ -198,7 +335,7 @@ export default function RegistrarDashboard() {
                 ))}
               </div>
 
-              {/* Revenue Analytics */}
+              {/* REVENUE ANALYTICS */}
               <section className="mt-10 bg-white rounded-xl p-6 shadow-sm">
                 <div className="flex flex-wrap justify-between items-center gap-4 mb-8">
                   <div>
@@ -255,6 +392,7 @@ export default function RegistrarDashboard() {
                               style={{ height: `${height}%` }}
                               title={`₹${revenue.toLocaleString("en-IN")}`}
                             />
+
                             <span className="text-xs text-gray-500 mt-3 whitespace-nowrap">
                               {item.label}
                             </span>
@@ -282,7 +420,7 @@ export default function RegistrarDashboard() {
                 )}
               </section>
 
-              {/* Room Summary */}
+              {/* ROOM SUMMARY */}
               <section className="mt-10 bg-white rounded-xl p-6 shadow-sm">
                 <h2 className="text-xl font-bold mb-5">
                   Room Status Overview
@@ -301,24 +439,25 @@ export default function RegistrarDashboard() {
                       color: "text-red-700 bg-red-50",
                     },
                     {
-                      label: "Maintenance / Inactive",
-                      value: rooms.filter(
-                        (r: any) =>
-                          r.current_status === "maintenance" ||
-                          r.current_status === "inactive"
-                      ).length,
+                      label: "Needs Cleaning",
+                      value: roomsToClean.length,
                       color: "text-orange-700 bg-orange-50",
                     },
                   ].map((item) => (
-                    <div key={item.label} className={`p-5 rounded-xl ${item.color}`}>
+                    <div
+                      key={item.label}
+                      className={`p-5 rounded-xl ${item.color}`}
+                    >
                       <p className="text-sm">{item.label}</p>
-                      <p className="text-3xl font-bold mt-2">{item.value}</p>
+                      <p className="text-3xl font-bold mt-2">
+                        {item.value}
+                      </p>
                     </div>
                   ))}
                 </div>
               </section>
 
-              {/* Recent Bookings */}
+              {/* RECENT BOOKINGS */}
               <section className="mt-10 bg-white rounded-xl p-6 shadow-sm">
                 <h2 className="text-xl font-bold mb-5">
                   Recent Reservations
@@ -351,7 +490,11 @@ export default function RegistrarDashboard() {
                               {booking.rooms?.room_number || "-"}
                             </td>
                             <td className="p-3">{booking.check_in}</td>
-                            <td className="p-3">{booking.booking_status}</td>
+                            <td className="p-3">
+                              <StatusBadge
+                                status={booking.stay_status || booking.booking_status}
+                              />
+                            </td>
                           </tr>
                         ))}
                       </tbody>
@@ -362,7 +505,228 @@ export default function RegistrarDashboard() {
             </>
           )}
 
-          {/* Bookings */}
+          {/* FRONT DESK */}
+          {activeTab === "frontdesk" && (
+            <>
+              <div className="mb-8">
+                <p className="text-[#168A89] text-sm font-semibold">
+                  FRONT DESK OPERATIONS
+                </p>
+                <h1 className="text-3xl font-bold mt-2">
+                  Check-in & Check-out
+                </h1>
+                <p className="text-gray-500 mt-2">
+                  Manage guest arrivals, departures and room readiness.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 mb-8">
+                {[
+                  {
+                    label: "Pending Check-ins",
+                    value: pendingCheckIns.length,
+                    color: "bg-blue-50 text-blue-700",
+                  },
+                  {
+                    label: "Current Guests",
+                    value: currentGuests.length,
+                    color: "bg-green-50 text-green-700",
+                  },
+                  {
+                    label: "Rooms to Clean",
+                    value: roomsToClean.length,
+                    color: "bg-orange-50 text-orange-700",
+                  },
+                ].map((item) => (
+                  <div
+                    key={item.label}
+                    className={`rounded-xl p-6 ${item.color}`}
+                  >
+                    <p className="text-sm font-medium">{item.label}</p>
+                    <p className="text-3xl font-bold mt-3">
+                      {item.value}
+                    </p>
+                  </div>
+                ))}
+              </div>
+
+              {/* PENDING CHECK-INS */}
+              <section className="bg-white rounded-xl shadow-sm p-6 mb-8">
+                <div className="mb-5">
+                  <h2 className="text-xl font-bold">
+                    Pending Check-ins
+                  </h2>
+                  <p className="text-sm text-gray-500 mt-1">
+                    Confirmed reservations scheduled for today.
+                  </p>
+                </div>
+
+                {pendingCheckIns.length === 0 ? (
+                  <p className="text-gray-500 py-6 text-center">
+                    No guests are waiting to check in today.
+                  </p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left min-w-[650px]">
+                      <thead className="bg-[#F5F6F8]">
+                        <tr>
+                          <th className="p-3">Booking ID</th>
+                          <th className="p-3">Guest</th>
+                          <th className="p-3">Room</th>
+                          <th className="p-3">Check-in Date</th>
+                          <th className="p-3">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {pendingCheckIns.map((booking: any) => (
+                          <tr key={booking.id} className="border-b">
+                            <td className="p-3">#{booking.id}</td>
+                            <td className="p-3 font-medium">
+                              {booking.profiles?.full_name || "Guest"}
+                            </td>
+                            <td className="p-3">
+                              {booking.rooms?.room_number || "-"}
+                            </td>
+                            <td className="p-3">{booking.check_in}</td>
+                            <td className="p-3">
+                              <button
+                                disabled={!!actionKey}
+                                onClick={() =>
+                                  performAction("check-in", booking.id)
+                                }
+                                className="bg-[#168A89] hover:bg-[#117170] disabled:opacity-50 text-white px-4 py-2 rounded-lg text-sm font-semibold"
+                              >
+                                {actionKey === `check-in-${booking.id}`
+                                  ? "Processing..."
+                                  : "Check In"}
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+
+              {/* CURRENT GUESTS */}
+              <section className="bg-white rounded-xl shadow-sm p-6 mb-8">
+                <div className="mb-5">
+                  <h2 className="text-xl font-bold">
+                    Currently Checked-in Guests
+                  </h2>
+                  <p className="text-sm text-gray-500 mt-1">
+                    Guests currently staying at the hotel.
+                  </p>
+                </div>
+
+                {currentGuests.length === 0 ? (
+                  <p className="text-gray-500 py-6 text-center">
+                    No guests are currently checked in.
+                  </p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left min-w-[650px]">
+                      <thead className="bg-[#F5F6F8]">
+                        <tr>
+                          <th className="p-3">Booking ID</th>
+                          <th className="p-3">Guest</th>
+                          <th className="p-3">Room</th>
+                          <th className="p-3">Actual Check-in</th>
+                          <th className="p-3">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {currentGuests.map((booking: any) => (
+                          <tr key={booking.id} className="border-b">
+                            <td className="p-3">#{booking.id}</td>
+                            <td className="p-3 font-medium">
+                              {booking.profiles?.full_name || "Guest"}
+                            </td>
+                            <td className="p-3">
+                              {booking.rooms?.room_number || "-"}
+                            </td>
+                            <td className="p-3">
+                              {booking.actual_check_in
+                                ? new Date(
+                                    booking.actual_check_in
+                                  ).toLocaleString("en-IN")
+                                : "-"}
+                            </td>
+                            <td className="p-3">
+                              <button
+                                disabled={!!actionKey}
+                                onClick={() =>
+                                  performAction("check-out", booking.id)
+                                }
+                                className="bg-[#183B56] hover:bg-[#102B40] disabled:opacity-50 text-white px-4 py-2 rounded-lg text-sm font-semibold"
+                              >
+                                {actionKey === `check-out-${booking.id}`
+                                  ? "Processing..."
+                                  : "Check Out"}
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+
+              {/* ROOMS TO CLEAN */}
+              <section className="bg-white rounded-xl shadow-sm p-6">
+                <div className="mb-5">
+                  <h2 className="text-xl font-bold">
+                    Rooms Awaiting Cleaning
+                  </h2>
+                  <p className="text-sm text-gray-500 mt-1">
+                    Mark the room available after cleaning is completed.
+                  </p>
+                </div>
+
+                {roomsToClean.length === 0 ? (
+                  <p className="text-gray-500 py-6 text-center">
+                    No rooms are currently waiting for cleaning.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                    {roomsToClean.map((room: any) => (
+                      <div
+                        key={room.id}
+                        className="border border-orange-200 bg-orange-50/40 rounded-xl p-5"
+                      >
+                        <p className="text-xs text-gray-500">
+                          ROOM {room.room_number}
+                        </p>
+                        <h3 className="font-bold text-lg mt-2">
+                          {room.name}
+                        </h3>
+
+                        <div className="mt-3">
+                          <StatusBadge status="needs_cleaning" />
+                        </div>
+
+                        <button
+                          disabled={!!actionKey}
+                          onClick={() =>
+                            performAction("mark-cleaned", undefined, room.id)
+                          }
+                          className="w-full mt-5 bg-[#168A89] hover:bg-[#117170] disabled:opacity-50 text-white py-2.5 rounded-lg font-semibold text-sm"
+                        >
+                          {actionKey === `mark-cleaned-${room.id}`
+                            ? "Updating..."
+                            : "Mark as Available"}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            </>
+          )}
+
+          {/* BOOKINGS */}
           {activeTab === "bookings" && (
             <section className="bg-white rounded-xl p-6 shadow-sm">
               <h2 className="text-2xl font-bold mb-6">
@@ -370,7 +734,7 @@ export default function RegistrarDashboard() {
               </h2>
 
               <div className="overflow-x-auto">
-                <table className="w-full text-left">
+                <table className="w-full text-left min-w-[700px]">
                   <thead className="bg-[#F5F6F8]">
                     <tr>
                       <th className="p-3">Booking ID</th>
@@ -379,7 +743,7 @@ export default function RegistrarDashboard() {
                       <th className="p-3">Check-in</th>
                       <th className="p-3">Check-out</th>
                       <th className="p-3">Amount</th>
-                      <th className="p-3">Status</th>
+                      <th className="p-3">Stay Status</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -397,7 +761,11 @@ export default function RegistrarDashboard() {
                         <td className="p-3">
                           ₹{Number(booking.total_amount).toLocaleString("en-IN")}
                         </td>
-                        <td className="p-3">{booking.booking_status}</td>
+                        <td className="p-3">
+                          <StatusBadge
+                            status={booking.stay_status || booking.booking_status}
+                          />
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -406,7 +774,7 @@ export default function RegistrarDashboard() {
             </section>
           )}
 
-          {/* Guests */}
+          {/* GUESTS */}
           {activeTab === "guests" && (
             <section className="bg-white rounded-xl p-6 shadow-sm">
               <h2 className="text-2xl font-bold mb-6">
@@ -436,7 +804,7 @@ export default function RegistrarDashboard() {
             </section>
           )}
 
-          {/* Room Status */}
+          {/* ROOM STATUS */}
           {activeTab === "rooms" && (
             <section>
               <div className="mb-6">
@@ -455,19 +823,12 @@ export default function RegistrarDashboard() {
                   {rooms.map((room: any) => {
                     const status = room.current_status || room.status;
 
-                    const statusStyle =
-                      status === "available"
-                        ? "bg-green-100 text-green-700"
-                        : status === "occupied"
-                        ? "bg-red-100 text-red-700"
-                        : "bg-orange-100 text-orange-700";
-
                     return (
                       <div
                         key={room.id}
                         className="bg-white border border-gray-200 rounded-xl p-5 shadow-sm"
                       >
-                        <div className="flex justify-between items-start">
+                        <div className="flex justify-between items-start gap-3">
                           <div>
                             <p className="text-sm text-gray-500">
                               ROOM {room.room_number}
@@ -477,9 +838,7 @@ export default function RegistrarDashboard() {
                             </h3>
                           </div>
 
-                          <span className={`px-3 py-1 rounded-full text-xs font-semibold capitalize ${statusStyle}`}>
-                            {status}
-                          </span>
+                          <StatusBadge status={status} />
                         </div>
 
                         <div className="mt-5 space-y-2 text-sm text-gray-600">

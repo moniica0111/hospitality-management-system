@@ -167,48 +167,106 @@ function BookingPageContent() {
     );
   }
 
+
   if (success) {
     return (
       <main className="min-h-screen bg-[#F5F6F8] flex items-center justify-center p-6">
-        <div className="bg-white rounded-2xl shadow-md p-8 max-w-lg w-full text-center">
+        <div className="bg-white text-[#172B3A] rounded-2xl shadow-lg p-8 max-w-lg w-full">
+
           <div className="w-16 h-16 rounded-full bg-green-100 text-green-700 flex items-center justify-center text-3xl mx-auto">
             ✓
           </div>
 
-          <h1 className="text-3xl font-bold text-[#183B56] mt-5">
+          <h1 className="text-3xl font-bold text-[#183B56] mt-5 text-center">
             Booking Confirmed!
           </h1>
 
-          <p className="text-gray-500 mt-3">
-            Your room has been successfully booked. We look forward to
-            welcoming you to GrandStay.
+          <p className="text-gray-600 mt-3 text-center">
+            Your room has been successfully booked.
+            We look forward to welcoming you to GrandStay.
           </p>
 
-          <div className="bg-[#F5F6F8] rounded-xl p-5 mt-6 text-left space-y-3">
-            <p><strong>Room:</strong> {room.name}</p>
-            <p><strong>Room Number:</strong> {room.room_number}</p>
-            <p><strong>Check-in:</strong> {checkIn}</p>
-            <p><strong>Check-out:</strong> {checkOut}</p>
-            <p><strong>Guests:</strong> {adults + children}</p>
-            <p>
-              <strong>Total Amount:</strong> ₹
-              {totalAmount.toLocaleString("en-IN")}
-            </p>
-            <p className="text-green-700 font-semibold">
-              Status: Confirmed
-            </p>
+          <div className="bg-[#F0F5F7] border border-gray-200 rounded-xl p-6 mt-7 space-y-4">
+
+            <h2 className="text-lg font-bold text-[#183B56] border-b border-gray-300 pb-3">
+              Reservation Details
+            </h2>
+
+            <div className="flex justify-between gap-3">
+              <span className="text-gray-600">Room Type</span>
+              <strong className="text-[#172B3A] text-right">
+                {room.room_types?.type_name || "Guest Room"}
+              </strong>
+            </div>
+
+            <div className="flex justify-between gap-3">
+              <span className="text-gray-600">Room Name</span>
+              <strong className="text-[#172B3A] text-right">
+                {room.name}
+              </strong>
+            </div>
+
+            <div className="flex justify-between gap-3">
+              <span className="text-gray-600">Room Number</span>
+              <strong className="text-[#172B3A]">
+                {room.room_number}
+              </strong>
+            </div>
+
+            <div className="flex justify-between gap-3">
+              <span className="text-gray-600">Check-in Date</span>
+              <strong className="text-[#172B3A]">
+                {checkIn}
+              </strong>
+            </div>
+
+            <div className="flex justify-between gap-3">
+              <span className="text-gray-600">Check-out Date</span>
+              <strong className="text-[#172B3A]">
+                {checkOut}
+              </strong>
+            </div>
+
+            <div className="flex justify-between gap-3">
+              <span className="text-gray-600">Adults</span>
+              <strong className="text-[#172B3A]">{adults}</strong>
+            </div>
+
+            <div className="flex justify-between gap-3">
+              <span className="text-gray-600">Children</span>
+              <strong className="text-[#172B3A]">{children}</strong>
+            </div>
+
+            <div className="flex justify-between gap-3">
+              <span className="text-gray-600">Number of Nights</span>
+              <strong className="text-[#172B3A]">{nights}</strong>
+            </div>
+
+            <div className="border-t border-gray-300 pt-4 flex justify-between gap-3">
+              <span className="font-bold text-[#183B56]">Total Amount</span>
+              <strong className="text-xl text-[#168A89]">
+                ₹{totalAmount.toLocaleString("en-IN")}
+              </strong>
+            </div>
+
+            <div className="bg-green-100 text-green-800 rounded-lg p-3 text-center font-bold">
+              Booking Status: Confirmed
+            </div>
+
           </div>
 
           <button
             onClick={() => router.push("/guest")}
-            className="w-full mt-6 bg-[#168A89] text-white py-3 rounded-lg font-semibold hover:bg-teal-700"
+            className="w-full mt-6 bg-[#168A89] text-white py-3 rounded-lg font-semibold hover:bg-[#117170] transition"
           >
             Go to My Dashboard
           </button>
+
         </div>
       </main>
     );
   }
+
 
   return (
     <main className="min-h-screen bg-[#F5F6F8] text-[#172B3A]">
